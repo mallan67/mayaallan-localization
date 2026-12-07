@@ -1,6 +1,8 @@
 # Maya Allan public website localization
 
 Cloud CPU translation pilot for already-published pages of https://www.mayaallan.com.
-Only source fields independently verified against live, sitemap-listed public pages are included. No private repository checkout, credentials, unpublished work, manuscripts or paid book text. All generated text is **unreviewed draft**, not website publication. Source IDs and fingerprints are retained for validation and import by the original site's translation system; automated import is not enabled until its checks pass.
+Only source fields independently verified against live, sitemap-listed public pages are included. No private repository checkout, credentials, unpublished work, manuscripts or paid book text. All generated text is **unreviewed draft**, not website publication.
 
-Uses the MIT-licensed Meta M2M100 model (CTranslate2 CPU INT8 conversion), downloaded from Hugging Face and checksum-verified. The standard GitHub-hosted public runner is used; no paid model APIs, larger runners, Actions cache, or artifact upload. To run a draft batch, use the Actions workflow and choose a locale.
+The initial lightweight MIT-licensed M2M100 model executed successfully but failed the original site's quality and terminology checks. Its rejected output is kept separate from candidates, and it will not be used to publish content. The default workflow now uses the Apache 2.0 licensed Tencent Hy-MT2-7B model (Q4_K_M GGUF, the model already benchmarked in the author site's existing translation pipeline), with a checksum-verified llama.cpp CPU release and the same public inputs. The original site must still validate exact fingerprints, field structure, language and meaning before any import.
+
+The standard GitHub-hosted public runner is used. No paid model APIs, larger runners, Actions cache, or artifact upload.

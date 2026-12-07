@@ -2,7 +2,7 @@ name: Public website translation
 on:
   push:
     branches: [main]
-    paths: ['public-source.json', 'translate.py', '.github/workflows/translate.yml']
+    paths: ['public-source.json', 'translate_hymt.py', '.github/workflows/translate.yml']
   workflow_dispatch:
     inputs:
       locale:
@@ -18,19 +18,40 @@ concurrency:
 jobs:
   translate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 120
     env:
-      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
       TARGET_LOCALE: ${{ inputs.locale || 'pt' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install CPU-only open source dependencies
-        run: python -m pip install 'ctranslate2==4.8.3' sentencepiece huggingface_hub opencc-python-reimplemented
-      - name: Translate verified public source
-        run: python translate.py --locale "$TARGET_LOCALE"
+      - name: Download checksum-verified CPU engine and open model
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/hymt-engine
+          curl --fail --location --retry 3 -o /tmp/llama.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/b13056/llama-b13056-bin-ubuntu-x64.tar.gz
+          echo '1d5cf3f6da84c015446bfe0cb0b62a40492444c91c56709d72f19f5549938ea4  /tmp/llama.tar.gz' | sha256sum -c -
+          tar -xzf /tmp/llama.tar.gz -C /tmp/hymt-engine
+          curl --fail --location --retry 3 -o /tmp/hymt.gguf https://huggingface.co/tencent/Hy-MT2-7B-GGUF/resolve/main/Hy-MT2-7B-Q4_K_M.gguf
+          echo '9f96256500f3fc1ab4d64336b58f52a949a95ad7516b0c229476eef782f9f77b  /tmp/hymt.gguf' | sha256sum -c -
+      - name: Run translation on the remote CPU
+        run: |
+          set -euo pipefail
+          server="$(find /tmp/hymt-engine -type f -name llama-server | head -1)"
+          test -n "$server"
+          export LD_LIBRARY_PATH="$(dirname "$server"):${LD_LIBRARY_PATH:-}"
+          "$server" -m /tmp/hymt.gguf --alias hy-mt2-7b -c 4096 -np 1 -ngl 0 -t 4 --host 127.0.0.1 --port 8080 >/tmp/hymt.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          ready=0
+          for i in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then ready=1; break; fi
+            if ! kill -0 "$pid" 2>/dev/null; then tail -50 /tmp/hymt.log; exit 1; fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then tail -50 /tmp/hymt.log; exit 1; fi
+          python translate_hymt.py --locale "$TARGET_LOCALE"
       - name: Preserve draft progress in ordinary Git (no paid artifact storage)
         if: always()
         run: |
@@ -39,7 +60,7 @@ jobs:
             if ! git diff --cached --quiet; then
               git config user.name 'github-actions[bot]'
               git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-              git commit -m 'Save unreviewed public localization drafts'
+              git commit -m 'Save unreviewed Hy-MT2 public localization drafts'
               git push origin HEAD:main
             fi
           fi
