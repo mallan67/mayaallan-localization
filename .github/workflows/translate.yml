@@ -1,0 +1,45 @@
+name: Public website translation
+on:
+  push:
+    branches: [main]
+    paths: ['public-source.json', 'translate.py', '.github/workflows/translate.yml']
+  workflow_dispatch:
+    inputs:
+      locale:
+        description: Target locale (draft only)
+        required: true
+        default: pt
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: public-localization
+  cancel-in-progress: false
+jobs:
+  translate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      TARGET_LOCALE: ${{ inputs.locale || 'pt' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU-only open source dependencies
+        run: python -m pip install 'ctranslate2==4.8.3' sentencepiece huggingface_hub opencc-python-reimplemented
+      - name: Translate verified public source
+        run: python translate.py --locale "$TARGET_LOCALE"
+      - name: Preserve draft progress in ordinary Git (no paid artifact storage)
+        if: always()
+        run: |
+          if [ -d drafts ]; then
+            git add -- drafts
+            if ! git diff --cached --quiet; then
+              git config user.name 'github-actions[bot]'
+              git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+              git commit -m 'Save unreviewed public localization drafts'
+              git push origin HEAD:main
+            fi
+          fi
